@@ -25,7 +25,7 @@ ul{list-style:none;margin:0;padding:0}li{background:var(--card);border-bottom:1p
 </style></head><body><main>
 <div id="app">
 <h1>Guardias RLE San Miguel</h1><select id="mes" aria-label="Mes"></select>
-<div class="tabs"><button id="a">Por persona</button><button id="b">Por día</button><button id="c">Cargar mes</button></div><div id="v"></div>
+<div class="tabs"><button id="a">Por persona</button><button id="b">Por día</button><button id="c">Administrar</button></div><div id="v"></div>
 <p>M: mañana. T: tarde. N: noche. F: franco. Dos letras (M/N): dos turnos. X: la planilla no aclara qué significa.</p>
 </div></main><script>
 const MES="enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "),S="",FULL=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"],W={M:"Mañana",T:"Tarde",N:"Noche",F:"Franco",X:"X (sin referencia)","-":"Sin turno anotado"};
@@ -33,7 +33,7 @@ const meses={};let key,P,names,Y,Mo,len,today,day,tab=0,who,db=null,pend=null,ms
 const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const label=k=>MES[+k.slice(5)-1]+" "+k.slice(0,4);
 function setMonth(k){key=k;[Y,Mo]=k.split("-").map(Number);len=new Date(Y,Mo,0).getDate();
- P={};meses[k].forEach(([n,s,c])=>{n=esc(n);(P[n]=P[n]||[]).push({s:esc(s),c:c.map(esc)})});names=Object.keys(P).sort((a,b)=>a.localeCompare(b));
+ P={};meses[k].forEach(([n,s,c],i)=>{n=esc(n);(P[n]=P[n]||[]).push({i,s:esc(s),c:c.map(esc)})});names=Object.keys(P).sort((a,b)=>a.localeCompare(b));
  const t=new Date();today=t.getFullYear()==Y&&t.getMonth()==Mo-1?t.getDate():0;day=today||1;
  if(!P[who]){who=names[0];try{if(P[localStorage.who])who=localStorage.who}catch(e){}}
  $("mes").innerHTML=Object.keys(meses).sort().map(m=>`<option value="${m}"${m==k?" selected":""}>${label(m)}</option>`).join("")}
@@ -49,16 +49,27 @@ function draw(){if(!key&&tab!=2){$("v").innerHTML="<p>Todavía no hay planillas 
  if(tab==2)return upload();
  if(!tab){h=`<select id="s" aria-label="Persona">${names.map(n=>`<option${n==who?" selected":""}>${n}</option>`).join("")}</select>`;
   const r=get(who,day);
-  h+=`<div class="info" aria-live="polite"><strong>${day==today?"Hoy, ":""}${when(day)}: ${txt(r.c)}</strong><br>${r.s}</div><div class="g">`;
+  h+=`<div class="info" aria-live="polite"><strong>${day==today?"Hoy, ":""}${when(day)}: ${txt(r.c)}</strong><br>${r.s}</div>`;
+  if(admin)h+=`<div class="info"><strong>Cambiar turno del ${when(day)}</strong>${P[who].map(x=>{const v=x.c[day-1];return `<p>${x.s}</p><select data-row="${x.i}">${[...new Set([v,"M","T","N","F","X","M/T","M/N","T/N","N/M","-"])].map(o=>`<option value="${o}"${o==v?" selected":""}>${o=="-"?"Sin turno":o+" ("+txt(o)+")"}</option>`).join("")}</select>`}).join("")}<p><button id="ch">Guardar cambio</button> <button id="salir">Salir de administración</button></p><p id="est" role="alert">${aviso}</p></div>`;
+  h+=`<div class="g">`;
   h+=[..."LMMJVSD"].map(x=>`<b>${x}</b>`).join("")+"<i></i>".repeat((dow(1)+6)%7);
   for(let d=1;d<=len;d++){const c=get(who,d).c;h+=`<button data-d="${d}" class="${cls(c)}${d==day?" sel":""}" aria-label="${when(d)}: ${txt(c)}">${d}<small>${c=="-"?"":c}</small></button>`}
   h+="</div>";
  }else{h=`<div class="nav"><button data-d="${Math.max(1,day-1)}" aria-label="Día anterior">‹</button><select id="s" aria-label="Día">${Array.from({length:len},(_,i)=>`<option value="${i+1}"${i+1==day?" selected":""}>${when(i+1)}${i+1==today?" (hoy)":""}</option>`).join("")}</select><button data-d="${Math.min(len,day+1)}" aria-label="Día siguiente">›</button></div>`;
   for(const k of "MTNFX"){const l=names.filter(n=>get(n,day).c.split("/").includes(k));
    if(l.length)h+=`<h2>${W[k]} (${l.length})</h2><ul>${l.map(n=>`<li>${n}<span>${get(n,day).s}</span></li>`).join("")}</ul>`}}
- $("v").innerHTML=h;
+ $("v").innerHTML=h;aviso="";
+ if($("ch"))$("ch").onclick=cambiar;if($("salir"))$("salir").onclick=()=>auth.signOut();
  $("s").onchange=e=>{if(tab)day=+e.target.value;else{who=e.target.value;try{localStorage.who=who}catch(x){}}draw()};
  $("v").querySelectorAll("[data-d]").forEach(x=>x.onclick=()=>{day=+x.dataset.d;draw()})}
+let aviso="";
+async function cambiar(){const k=key,d=day,b=$("ch"),sel=[...document.querySelectorAll("[data-row]")].map(x=>[+x.dataset.row,x.value]);
+ b.disabled=true;$("est").textContent="Guardando…";
+ const limite=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no({code:"sin-respuesta"}),15000))]);
+ try{const ref=db.doc("meses/"+k),snap=await limite(ref.get({source:"server"})),data=JSON.parse(snap.data().data);
+  sel.forEach(([i,v])=>data[i][2][d-1]=v);await limite(ref.set({data:JSON.stringify(data)}));
+  meses[k]=data;aviso="Cambio guardado.";if(key==k){setMonth(k);day=d}draw()}
+ catch(x){b.disabled=false;$("est").textContent="No se pudo guardar el cambio. Error: "+(x.code||x.message)}}
 function upload(){if(!admin){$("v").innerHTML=`<form id="login" class="info">Solo para administración.<br><input id="k" type="password" placeholder="Clave" aria-label="Clave" required> <button>Entrar</button><p role="alert">${msg}</p></form>`;
  $("login").onsubmit=e=>{e.preventDefault();auth.signInWithEmailAndPassword("admin@guardias.app",$("k").value).then(()=>{msg=""},()=>{msg="No se pudo entrar. Revisá la clave."}).then(()=>{admin=!!auth.currentUser;draw()})};return}$("v").innerHTML=`<div class="info">1. Elegí el PDF del mes.<br>2. Revisá los turnos y corregí los nombres si salen cortados.<br>3. Tocá Guardar.</div><input type="file" id="f" accept="application/pdf"><div aria-live="polite">${msg}</div>`;
  $("f").onchange=async e=>{pend=null;try{pend=await read(e.target.files[0]);
@@ -105,7 +116,7 @@ const now=new Date(),cur=now.getFullYear()+"-"+String(now.getMonth()+1).padStart
 firebase.initializeApp(firebaseConfig);const auth=firebase.auth(),fs=firebase.firestore();
 db={doc:p=>fs.doc(p)};
 let admin=false;
-auth.onAuthStateChanged(u=>{admin=!!u&&u.email=="admin@guardias.app";if(tab==2)draw()});
+auth.onAuthStateChanged(u=>{admin=!!u&&u.email=="admin@guardias.app";if(key||tab==2)draw()});
 (async()=>{try{const q=await fs.collection("meses").get();q.docs.forEach(s=>meses[s.id]=JSON.parse(s.data().data));
  const ks=Object.keys(meses).sort();if(ks.length)setMonth(meses[cur]?cur:ks.pop());draw()}
  catch(e){$("v").innerHTML="<p>No se pudieron leer las guardias.</p>"}})();
