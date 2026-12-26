@@ -62,16 +62,17 @@ function draw(){if(!key&&tab!=2){$("v").innerHTML="<p>Todavía no hay planillas 
 function upload(){if(!admin){$("v").innerHTML=`<form id="login" class="info">Solo para administración.<br><input id="k" type="password" placeholder="Clave" aria-label="Clave" required> <button>Entrar</button><p role="alert">${msg}</p></form>`;
  $("login").onsubmit=e=>{e.preventDefault();auth.signInWithEmailAndPassword("admin@guardias.app",$("k").value).then(()=>{msg=""},()=>{msg="No se pudo entrar. Revisá la clave."}).then(()=>{admin=!!auth.currentUser;draw()})};return}$("v").innerHTML=`<div class="info">1. Elegí el PDF del mes.<br>2. Revisá los turnos y corregí los nombres si salen cortados.<br>3. Tocá Guardar.</div><input type="file" id="f" accept="application/pdf"><div aria-live="polite">${msg}</div>`;
  $("f").onchange=async e=>{pend=null;try{pend=await read(e.target.files[0]);
-  msg=`<h2>${label(pend.k)}: ${pend.d.length} filas</h2>${pend.bad?`<p>Atención: ${pend.bad} celdas no se entendieron.</p>`:""}<ul>${pend.d.map(([n,s,c])=>`<li><input data-n size="18" value="${esc(n)}" aria-label="Nombre"><span>${esc(s)}, ${c.filter(x=>x!="-").length} días<br>${esc(c.slice(0,7).join(" "))}…</span></li>`).join("")}</ul><button id="g">Guardar ${label(pend.k)}</button>`}
+  msg=`<h2>${label(pend.k)}: ${pend.d.length} filas</h2>${pend.bad?`<p>Atención: ${pend.bad} celdas no se entendieron.</p>`:""}<ul>${pend.d.map(([n,s,c])=>`<li><input data-n size="18" value="${esc(n)}" aria-label="Nombre"><span>${esc(s)}, ${c.filter(x=>x!="-").length} días<br>${esc(c.slice(0,7).join(" "))}…</span></li>`).join("")}</ul><button id="g">Guardar ${label(pend.k)}</button><p id="est" role="alert"></p>`}
   catch(x){msg="<p>No pude leer esa planilla. Tiene que ser un PDF con texto (no una foto) y con el mismo formato.</p>"}
   draw()};
  if(pend)document.querySelectorAll("[data-n]").forEach((x,i)=>x.oninput=()=>{pend.d[i][0]=x.value});
  if($("g"))$("g").onclick=save}
-async function save(){const {k,d}=pend;
+async function save(){const {k,d}=pend,b=$("g");
  document.querySelectorAll("[data-n]").forEach((x,i)=>d[i][0]=x.value.trim()||d[i][0]);
- if(!db){msg="<p>No se pudo conectar para guardar. Volvé a entrar y probá de nuevo.</p>";return draw()}
- try{await db.doc("meses/"+k).set({data:JSON.stringify(d)});meses[k]=d;pend=null;msg="";tab=0;setMonth(k)}
- catch(x){msg="<p>No se pudo guardar. Solo quien administra la app puede cargar planillas.</p>"}draw()}
+ const say=t=>{$("est").textContent=t};b.disabled=true;say("Guardando…");
+ try{await Promise.race([db.doc("meses/"+k).set({data:JSON.stringify(d)}),new Promise((_,no)=>setTimeout(()=>no({code:"sin-respuesta"}),15000))]);
+  meses[k]=d;pend=null;msg="";tab=0;setMonth(k);draw()}
+ catch(x){b.disabled=false;say(x.code=="permission-denied"?"Firebase rechazó el guardado: revisá las reglas.":x.code=="sin-respuesta"?"Firebase no responde. Revisá que exista Firestore Database en el proyecto guardias-8796c y que haya internet.":"No se pudo guardar. Error: "+(x.code||x.message))}}
 async function read(file){const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
  const pages=[];for(let i=1;i<=pdf.numPages;i++)pages.push((await (await pdf.getPage(i)).getTextContent()).items);
  return parse(pages)}
